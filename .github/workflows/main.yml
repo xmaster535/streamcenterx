@@ -1,0 +1,63 @@
+# GitHub Actions Workflow for Auto Update
+name: Auto Update
+
+on:
+  schedule:
+    # Run every 15 minutes
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install aiohttp selectolax
+
+      - name: Run Stream Scraper
+        run: |
+          python -c "
+import asyncio
+from streamcenter_scraper import scrape, save_output
+async def main():
+    streams = await scrape()
+    save_output(streams)
+    print(f'Scraped {len(streams)} events')
+asyncio.run(main())
+"
+
+      - name: Commit updated files
+        if: always()
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "GitHub Actions Bot"
+          git add streams_output.json
+          git diff --staged --quiet || {
+            git commit -m "🔄 Auto-update $(date '+%Y-%m-%d %H:%M:%S')"
+            git push https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git HEAD:main
+          }
+
+      - name: Upload JSON output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: streams-json-${{ github.run_number }}
+          path: streams_output.json
+          retention-days: 7
